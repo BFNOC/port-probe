@@ -1,0 +1,69 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - goos: darwin
+            goarch: arm64
+          - goos: linux
+            goarch: amd64
+          - goos: windows
+            goarch: amd64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          VERSION="${GITHUB_REF_NAME:-dev}"
+          GIT_COMMIT="${GITHUB_SHA::7}"
+          BUILD_TIME=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+          LDFLAGS="-s -w -X github.com/chaos/port-probe/internal/version.Version=${VERSION} -X github.com/chaos/port-probe/internal/version.GitCommit=${GIT_COMMIT} -X github.com/chaos/port-probe/internal/version.BuildTime=${BUILD_TIME}"
+
+          SUFFIX=""
+          if [ "${{ matrix.goos }}" = "windows" ]; then SUFFIX=".exe"; fi
+
+          go build -ldflags "${LDFLAGS}" -o dist/port-probe-server-${{ matrix.goos }}-${{ matrix.goarch }}${SUFFIX} ./cmd/server
+          go build -ldflags "${LDFLAGS}" -o dist/port-probe-client-${{ matrix.goos }}-${{ matrix.goarch }}${SUFFIX} ./cmd/client
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: port-probe-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
