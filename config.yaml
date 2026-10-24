@@ -1,6 +1,7 @@
 control_port: 9000
 bind_address: "0.0.0.0"
-timeout: 5
+timeout: 1s
+concurrency: 50
 ports:
   - start: 8001
     end: 8010
